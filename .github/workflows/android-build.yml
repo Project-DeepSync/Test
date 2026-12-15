@@ -35,9 +35,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      # Supports either a project already extracted into the repo,
-      # or the Android project ZIP uploaded to the repo.
-      - name: Locate or extract Android project
+      - name: Locate or extract fixed Android project
         shell: bash
         run: |
           set -euo pipefail
@@ -45,20 +43,20 @@ jobs:
           if find . -type f -name gradlew -not -path './.git/*' -print -quit | grep -q .; then
             echo "Found Gradle wrapper in repository."
           else
-            archive="$(find . -maxdepth 3 -type f -iname '*.zip' -not -path './.git/*' -print -quit)"
-            if [ -z "$archive" ]; then
-              echo "::error::No gradlew file or Android project ZIP was found."
+            if [ -f "./Yugen-Getsu-Android-Fixed.zip" ]; then
+              archive="./Yugen-Getsu-Android-Fixed.zip"
+            else
+              echo "::error::Upload Yugen-Getsu-Android-Fixed.zip to the repository root."
               exit 1
             fi
 
-            echo "Extracting: $archive"
             mkdir -p ./_android_source
             unzip -q "$archive" -d ./_android_source
           fi
 
           wrapper="$(find . -type f -name gradlew -not -path './.git/*' -not -path './_android_source/.git/*' -print -quit)"
           if [ -z "$wrapper" ]; then
-            echo "::error::Could not find gradlew after extracting the project ZIP."
+            echo "::error::Could not find gradlew in the extracted project."
             exit 1
           fi
 
@@ -70,17 +68,12 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x "$ANDROID_PROJECT_DIR/gradlew"
 
-      - name: Show Gradle and Java versions
-        working-directory: ${{ env.ANDROID_PROJECT_DIR }}
-        run: |
-          java -version
-          ./gradlew --version
-
       - name: Build debug APK
         working-directory: ${{ env.ANDROID_PROJECT_DIR }}
         run: ./gradlew --no-daemon --stacktrace assembleDebug
 
       - name: Upload debug APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: android-debug-apk
@@ -89,7 +82,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload build reports (if any)
+      - name: Upload build reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
