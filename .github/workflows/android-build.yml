@@ -1,29 +1,22 @@
-name: Android CI Build
+name: Build Yugen + Getsu debug APK
 
 on:
-  push:
-    branches:
-      - "**"
-  pull_request:
-    branches:
-      - "**"
   workflow_dispatch:
+  push:
+    paths:
+      - "Yugen-Getsu-Android-Redesign.zip"
+      - ".github/workflows/android-build.yml"
 
 permissions:
   contents: read
 
-concurrency:
-  group: android-build-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
-    name: Build Android Debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
 
     steps:
-      - name: Check out repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -35,50 +28,39 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Locate or extract fixed Android project
+      - name: Extract Android source archive
         shell: bash
         run: |
           set -euo pipefail
-
-          if find . -type f -name gradlew -not -path './.git/*' -print -quit | grep -q .; then
-            echo "Found Gradle wrapper in repository."
-          else
-            if [ -f "./Yugen-Getsu-Android-Fixed.zip" ]; then
-              archive="./Yugen-Getsu-Android-Fixed.zip"
-            else
-              echo "::error::Upload Yugen-Getsu-Android-Fixed.zip to the repository root."
-              exit 1
-            fi
-
-            mkdir -p ./_android_source
-            unzip -q "$archive" -d ./_android_source
-          fi
-
-          wrapper="$(find . -type f -name gradlew -not -path './.git/*' -not -path './_android_source/.git/*' -print -quit)"
-          if [ -z "$wrapper" ]; then
-            echo "::error::Could not find gradlew in the extracted project."
+          if [ ! -f "Yugen-Getsu-Android-Redesign.zip" ]; then
+            echo "::error::Upload Yugen-Getsu-Android-Redesign.zip to the repository root."
             exit 1
           fi
-
-          project_dir="$(dirname "$wrapper")"
-          project_dir="${project_dir#./}"
-          echo "ANDROID_PROJECT_DIR=$project_dir" >> "$GITHUB_ENV"
-          echo "Android project directory: $project_dir"
-
-      - name: Make Gradle wrapper executable
-        run: chmod +x "$ANDROID_PROJECT_DIR/gradlew"
+          mkdir -p _android_source
+          unzip -q "Yugen-Getsu-Android-Redesign.zip" -d _android_source
+          GRADLEW="$(find _android_source -type f -name gradlew -print -quit)"
+          if [ -z "$GRADLEW" ]; then
+            echo "::error::gradlew was not found in the extracted archive."
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "$GRADLEW")"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          chmod +x "$GRADLEW"
 
       - name: Build debug APK
-        working-directory: ${{ env.ANDROID_PROJECT_DIR }}
-        run: ./gradlew --no-daemon --stacktrace assembleDebug
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          ./gradlew --no-daemon --stacktrace assembleDebug
 
       - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: android-debug-apk
+          name: yugen-getsu-debug-apk
           path: |
-            **/build/outputs/apk/**/*.apk
+            ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -86,9 +68,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-build-reports
+          name: yugen-getsu-build-reports
           path: |
-            **/build/reports/**
-            **/build/test-results/**
+            ${{ env.PROJECT_DIR }}/app/build/reports/**
+            ${{ env.PROJECT_DIR }}/build/reports/**
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 14
